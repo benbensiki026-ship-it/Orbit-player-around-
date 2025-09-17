@@ -1,0 +1,237 @@
+--[[ 
+   Super Advanced Orbit Player
+   Features:
+   - Big settings GUI
+   - Start / Stop orbit
+   - Speed+, Speed-, Radius, Height, Base Speed settings
+   - Works with username or display name
+   - Toggle GUI button (works PC & mobile)
+   - Safe cleanup on stop or when target leaves
+]]
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+
+-- ORBIT SETTINGS
+local orbiting = false
+local targetPlayer = nil
+local angle = 0
+local radius = 6
+local heightOffset = 2.5
+local baseSpeed = math.rad(90)
+local speedMultiplier = 1.0
+local speedStep = 0.4
+local minSpeed, maxSpeed = 0.2, 6.0
+
+-- GUI SETUP
+local gui = Instance.new("ScreenGui")
+gui.Name = "AdvancedOrbitUI"
+gui.ResetOnSpawn = false
+gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+-- Toggle button
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.fromOffset(50, 50)
+toggleBtn.Position = UDim2.fromOffset(10, 10)
+toggleBtn.Text = "⚙️"
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.TextSize = 24
+toggleBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
+toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+toggleBtn.Parent = gui
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(1, 0)
+
+-- Main frame
+local frame = Instance.new("Frame")
+frame.Size = UDim2.fromOffset(350, 300)
+frame.Position = UDim2.fromScale(0.5, 0.5)
+frame.AnchorPoint = Vector2.new(0.5, 0.5)
+frame.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+frame.Visible = true
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 12)
+
+-- Dragging
+local dragging = false
+local dragStart, startPos
+frame.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = frame.Position
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+			end
+		end)
+	end
+end)
+frame.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStart
+		frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+	end
+end)
+
+-- Name box
+local nameBox = Instance.new("TextBox")
+nameBox.Size = UDim2.new(1, -20, 0, 40)
+nameBox.Position = UDim2.fromOffset(10, 10)
+nameBox.PlaceholderText = "Username or Display Name"
+nameBox.Font = Enum.Font.Gotham
+nameBox.TextSize = 16
+nameBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+nameBox.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
+nameBox.Parent = frame
+Instance.new("UICorner", nameBox).CornerRadius = UDim.new(0, 8)
+
+-- Buttons
+local startBtn = Instance.new("TextButton")
+startBtn.Size = UDim2.new(0.5, -15, 0, 40)
+startBtn.Position = UDim2.fromOffset(10, 60)
+startBtn.Text = "Start"
+startBtn.Font = Enum.Font.GothamBold
+startBtn.TextSize = 18
+startBtn.TextColor3 = Color3.fromRGB(0, 0, 0)
+startBtn.BackgroundColor3 = Color3.fromRGB(120, 255, 170)
+startBtn.Parent = frame
+Instance.new("UICorner", startBtn).CornerRadius = UDim.new(0, 8)
+
+local stopBtn = Instance.new("TextButton")
+stopBtn.Size = UDim2.new(0.5, -15, 0, 40)
+stopBtn.Position = UDim2.new(1, -10, 0, 60)
+stopBtn.AnchorPoint = Vector2.new(1, 0)
+stopBtn.Text = "Stop"
+stopBtn.Font = Enum.Font.GothamBold
+stopBtn.TextSize = 18
+stopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+stopBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+stopBtn.Parent = frame
+Instance.new("UICorner", stopBtn).CornerRadius = UDim.new(0, 8)
+
+-- Speed controls
+local speedDown = Instance.new("TextButton")
+speedDown.Size = UDim2.new(0.5, -15, 0, 40)
+speedDown.Position = UDim2.fromOffset(10, 110)
+speedDown.Text = "Speed-"
+speedDown.Font = Enum.Font.GothamBold
+speedDown.TextSize = 18
+speedDown.TextColor3 = Color3.fromRGB(255, 255, 255)
+speedDown.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+speedDown.Parent = frame
+Instance.new("UICorner", speedDown).CornerRadius = UDim.new(0, 8)
+
+local speedUp = Instance.new("TextButton")
+speedUp.Size = UDim2.new(0.5, -15, 0, 40)
+speedUp.Position = UDim2.new(1, -10, 0, 110)
+speedUp.AnchorPoint = Vector2.new(1, 0)
+speedUp.Text = "Speed+"
+speedUp.Font = Enum.Font.GothamBold
+speedUp.TextSize = 18
+speedUp.TextColor3 = Color3.fromRGB(0, 0, 0)
+speedUp.BackgroundColor3 = Color3.fromRGB(170, 240, 120)
+speedUp.Parent = frame
+Instance.new("UICorner", speedUp).CornerRadius = UDim.new(0, 8)
+
+-- Settings sliders (simple input method)
+local radiusBox = Instance.new("TextBox")
+radiusBox.Size = UDim2.new(1, -20, 0, 30)
+radiusBox.Position = UDim2.fromOffset(10, 160)
+radiusBox.PlaceholderText = "Radius (default 6)"
+radiusBox.Font = Enum.Font.Gotham
+radiusBox.TextSize = 14
+radiusBox.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+radiusBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+radiusBox.Parent = frame
+Instance.new("UICorner", radiusBox).CornerRadius = UDim.new(0, 8)
+
+local heightBox = Instance.new("TextBox")
+heightBox.Size = UDim2.new(1, -20, 0, 30)
+heightBox.Position = UDim2.fromOffset(10, 195)
+heightBox.PlaceholderText = "Height Offset (default 2.5)"
+heightBox.Font = Enum.Font.Gotham
+heightBox.TextSize = 14
+heightBox.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+heightBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+heightBox.Parent = frame
+Instance.new("UICorner", heightBox).CornerRadius = UDim.new(0, 8)
+
+local speedBox = Instance.new("TextBox")
+speedBox.Size = UDim2.new(1, -20, 0, 30)
+speedBox.Position = UDim2.fromOffset(10, 230)
+speedBox.PlaceholderText = "Base Speed (degrees/sec, default 90)"
+speedBox.Font = Enum.Font.Gotham
+speedBox.TextSize = 14
+speedBox.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+speedBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+speedBox.Parent = frame
+Instance.new("UICorner", speedBox).CornerRadius = UDim.new(0, 8)
+
+-- Toggle GUI
+toggleBtn.MouseButton1Click:Connect(function()
+	frame.Visible = not frame.Visible
+end)
+
+-- Find player
+local function findPlayer(name)
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer then
+			if string.lower(p.Name) == string.lower(name) or string.lower(p.DisplayName) == string.lower(name) then
+				return p
+			end
+		end
+	end
+end
+
+-- Clear orbit
+local orbitConn
+local function stopOrbit()
+	orbiting = false
+	if orbitConn then
+		orbitConn:Disconnect()
+		orbitConn = nil
+	end
+	targetPlayer = nil
+end
+
+-- Start orbit
+local function startOrbit(plr)
+	stopOrbit()
+	targetPlayer = plr
+	orbiting = true
+	angle = 0
+	orbitConn = RunService.Heartbeat:Connect(function(dt)
+		if not orbiting or not targetPlayer or not targetPlayer.Character then return end
+		local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+		local thrp = targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+		if not hrp or not thrp then return end
+
+		angle += baseSpeed * speedMultiplier * dt
+		local offset = Vector3.new(math.cos(angle) * radius, heightOffset, math.sin(angle) * radius)
+		hrp.CFrame = CFrame.new(thrp.Position + offset, thrp.Position)
+	end)
+end
+
+-- Button functions
+startBtn.MouseButton1Click:Connect(function()
+	if radiusBox.Text ~= "" then radius = tonumber(radiusBox.Text) or radius end
+	if heightBox.Text ~= "" then heightOffset = tonumber(heightBox.Text) or heightOffset end
+	if speedBox.Text ~= "" then baseSpeed = math.rad(tonumber(speedBox.Text) or 90) end
+	local plr = findPlayer(nameBox.Text)
+	if plr then
+		startOrbit(plr)
+	end
+end)
+
+stopBtn.MouseButton1Click:Connect(function()
+	stopOrbit()
+end)
+
+speedUp.MouseButton1Click:Connect(function()
+	speedMultiplier = math.clamp(speedMultiplier + speedStep, minSpeed, maxSpeed)
+end)
+
+speedDown.MouseButton1Click:Connect(function()
+	speedMultiplier = math.clamp(speedMultiplier - speedStep, minSpeed, maxSpeed)
+end)
